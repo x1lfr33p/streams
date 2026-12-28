@@ -1,0 +1,84 @@
+# Publishes the Spanish streams of the private data repository (x1lfr33p/data) as this repository's GitHub Pages site,
+# served at peerflix.mov. This repository holds no data: the files only exist in the deployed site.
+#
+# Secrets:
+#   DATA_DEPLOY_KEY  private SSH key of the read-only deploy key "streams-pages" of x1lfr33p/data.
+#
+# Started by x1lfr33p/data's deploy workflow (repository_dispatch "data-updated", payload {"ref": "<sha>"}) after each full
+# publish, or by hand (workflow_dispatch), which deploys the data repository's "raw" tag.
+
+name: Pages
+
+on:
+  repository_dispatch:
+    types: [data-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer publish replaces one still waiting.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the data
+        uses: actions/checkout@v4
+        with:
+          repository: x1lfr33p/data
+          ref: ${{ github.event.client_payload.ref || 'raw' }}
+          ssh-key: ${{ secrets.DATA_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 1
+          path: site
+
+      # Keep only the Spanish streams. Compact output (-c): pretty-printed JSON nearly doubles the site. No file names in
+      # the log: it is public.
+      - name: Keep Spanish streams only
+        working-directory: site
+        run: |
+          rm -rf .github
+          find stream -name '*.json' -print0 \
+            | xargs -0 -P "$(nproc)" -n 1000 sh -c '
+                for f; do
+                  jq -c ".streams |= map(select(.language == \"es\"))" "$f" > "$f.tmp" && mv "$f.tmp" "$f" || exit 255
+                done' _
+          echo "Files: $(find stream -name '*.json' | wc -l)"
+
+      # A Pages site may not exceed 1 GB. Fail here, with the size, instead of in the deploy.
+      - name: Check the site size
+        working-directory: site
+        run: |
+          bytes=$(du -sb --apparent-size --exclude=.git . | cut -f1)
+          echo "Site size: $((bytes / 1024 / 1024)) MB"
+          if [ "$bytes" -gt $((950 * 1024 * 1024)) ]; then
+            echo "::error::Site is $((bytes / 1024 / 1024)) MB, over the 950 MB safety limit (Pages allows 1 GB)"
+            exit 1
+          fi
+
+      # The artifact (a tar of the whole site) is downloadable by anyone signed in to GitHub while it exists: keep it one day.
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
