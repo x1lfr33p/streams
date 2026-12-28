@@ -50,6 +50,23 @@ jobs:
                 done' _
           echo "Files: $(find stream -name '*.json' | wc -l)"
 
+      # The manifest follows the production addon's (version, logo, hints), renamed and described as this Spanish-only,
+      # debrid-less copy. Only "tt" ids: the files are named by IMDb id, and the addon's other prefixes (tmdb, kitsu)
+      # need it to translate them. If the production addon does not answer, the data repository's manifest stays.
+      - name: Write the manifest
+        working-directory: site
+        run: |
+          if curl -sSf --max-time 20 --retry 3 https://addon.peerflix.mov/manifest.json -o /tmp/addon-manifest.json; then
+            jq '
+              .name = "Peerflix [RAW]"
+              | .description = "Enlaces de torrents en español de películas y series, sin debrid. Para usar RealDebrid, AllDebrid, TorBox y otros servicios, instala el addon completo: https://addon.peerflix.mov"
+              | .resources |= map(if type == "object" then .idPrefixes = ["tt"] else . end)
+            ' /tmp/addon-manifest.json > manifest.json
+            echo "Manifest from the production addon, version $(jq -r .version manifest.json)"
+          else
+            echo "::warning::The production addon's manifest could not be fetched; keeping the data repository's"
+          fi
+
       # A Pages site may not exceed 1 GB. Fail here, with the size, instead of in the deploy.
       - name: Check the site size
         working-directory: site
