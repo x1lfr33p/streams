@@ -78,7 +78,7 @@ jobs:
             exit 1
           fi
 
-      # The artifact (a tar of the whole site) is downloadable by anyone signed in to GitHub while it exists: keep it one day.
+      # The artifact (the whole site) is downloadable by anyone signed in to GitHub: the deploy job deletes it; one day at most.
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
@@ -92,6 +92,7 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      actions: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -99,3 +100,13 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+
+      # Pages keeps its own copy once deployed. Anyone signed in to GitHub can download a public repository's artifacts,
+      # so this one (the whole site in one zip) only lives from upload to deploy. A failed deploy keeps it for a re-run.
+      - name: Delete the artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" && echo "Deleted artifact $id"
+          done
