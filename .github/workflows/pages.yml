@@ -51,8 +51,9 @@ jobs:
           echo "Files: $(find stream -name '*.json' | wc -l)"
 
       # The manifest follows the production addon's (version, logo, hints), renamed and described as this Spanish-only,
-      # debrid-less copy. Only "tt" ids: the files are named by IMDb id, and the addon's other prefixes (tmdb, kitsu)
-      # need it to translate them. If the production addon does not answer, the data repository's manifest stays.
+      # debrid-less copy. Only "tt" and "tmdb" ids: the files are named by IMDb id, or by TMDB id for titles IMDb does
+      # not have (tmdb:N.json, tmdb:N:S:E.json); the addon's other prefixes (kitsu) need it to translate them. If the
+      # production addon does not answer, the data repository's manifest stays.
       - name: Write the manifest
         working-directory: site
         run: |
@@ -60,7 +61,7 @@ jobs:
             jq '
               .name = "Peerflix [RAW]"
               | .description = "Enlaces de torrents en español de películas y series, sin debrid. Para usar RealDebrid, AllDebrid, TorBox y otros servicios, instala el addon completo: https://addon.peerflix.mov"
-              | .resources |= map(if type == "object" then .idPrefixes = ["tt"] else . end)
+              | .resources |= map(if type == "object" then .idPrefixes = ["tt", "tmdb"] else . end)
             ' /tmp/addon-manifest.json > manifest.json
             echo "Manifest from the production addon, version $(jq -r .version manifest.json)"
           else
